@@ -7,6 +7,5 @@ opencv-python-headless>=4.8           # ArucoDetector is in the main build (no c
 streamlit>=1.50
 streamlit-image-coordinates>=0.2
 torch>=2.1
-torchvision                           # required by SAM mask-generation (batched_nms)
-transformers>=4.45                    # SAM (mask-generation) + Depth Anything V2 (depth-estimation)
-ultralytics>=8.3                      # FastSAM, MobileSAM, SAM 2.1 (test branch)
+torchvision
+ultralytics>=8.3                      # FastSAM
