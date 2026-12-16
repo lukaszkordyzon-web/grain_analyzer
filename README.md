@@ -1,21 +1,31 @@
 # Grain Analyzer
 
-Analiza wielkości ziaren ze zdjęcia — **bez trenowania**, na gotowych modelach:
+Uziarnienie hałdy urobku ze zdjęć z drona (np. DJI Matrice 3D/4D) — **bez trenowania**, na gotowym
+modelu **FastSAM** (szybka segmentacja). Streamlit: kontury, krzywa uziarnienia (cumulative passing),
+D10/D50/D90, kalibracja Kuz-Ram (ka, kn), porównanie kilku zdjęć, eksport CSV.
 
-| Etap | Narzędzie |
-|---|---|
-| Segmentacja ziaren | SAM (`facebook/sam-vit-*`, HF `mask-generation`) |
-| Głębia | Depth Anything V2 (`depth-anything/Depth-Anything-V2-*-hf`) |
-| Skala px→mm | znacznik ArUco o znanym boku (lub ręcznie mm/px) |
-| UI | Streamlit: kontury, histogram, D10/D50/D90, eksport CSV |
+## Jak się używa
+1. **Wgraj** jedno lub kilka zdjęć (oryginały z metadanymi).
+2. **Skala i obszar**: klikasz na zdjęciu człowieka (czubek głowy i stopy) albo ścianę o znanej wysokości
+   (górna i dolna krawędź), albo używasz znacznika ArUco na ziemi (wykrywany sam); potem dwa rogi
+   obszaru hałdy. Aplikacja prowadzi przez kolejne punkty, są przyciski „Cofnij punkt” i „Wyczyść punkty”.
+3. **Jak drobne kamienie mierzyć**: jedno pole (najmniejszy kamień w cm); aplikacja sama dobiera
+   rozdzielczość i pokazuje liczbę kafelków oraz orientacyjny czas.
+4. **Analizuj** to zdjęcie albo **wszystkie gotowe** naraz. Dla ≥ 2 zdjęć powstaje tabela porównawcza.
+
+Skala wynika z wysokości kamery nad terenem (z człowieka / ściany / znacznika), kąta kamery i ogniskowej
+(metadane DJI w oryginalnym pliku, inaczej ręcznie); liczona jest dla każdego wiersza zdjęcia.
+Segmentacja (wolny krok) jest zapamiętywana: zmiana źródła skali, wzrostu człowieka/ściany albo
+statystyk przelicza się natychmiast, bez ponownej segmentacji.
 
 ## Uruchomienie
 ```bash
-pip install -r requirements.txt
+pip install -r requirements.txt     # Linux/Streamlit Cloud: biblioteki systemowe w packages.txt
 streamlit run app.py
-pytest            # (pip install -r requirements-dev.txt) testy bez modeli (syntetyczna scena + ArUco)
+pytest            # (pip install -r requirements-dev.txt) testy bez modeli (syntetyczna scena + stuby)
 ```
-Modele pobierają się z Hugging Face przy pierwszym uruchomieniu (SAM ViT-B ≈ 375 MB).
+Wagi FastSAM (`FastSAM-s.pt`) pobierają się z GitHuba przy pierwszej analizie do
+`~/.cache/grain_analyzer/weights` (`GRAIN_WEIGHTS_DIR`).
 
 ## Uruchomienie na własnym komputerze (szybciej)
 Najszybciej z kartą NVIDIA; bez GPU nadal lepiej niż darmowy hosting (więcej RAM-u, brak limitu kafelków).
@@ -28,75 +38,44 @@ pip install -r requirements-local.txt
 export GRAIN_MAX_TILES=40                               # Windows PowerShell: $env:GRAIN_MAX_TILES=40
 streamlit run app.py
 ```
-Skrót: `run_local.bat` (Windows) lub `./run_local.sh` (Mac/Linux) — ustawiają limit i uruchamiają aplikację.
-Sprawdzenie GPU: `python -c "import torch; print(torch.cuda.is_available())"` (oraz podpis w panelu bocznym).
-W panelu bocznym aplikacja pokazuje, czy liczy na GPU czy na procesorze. `GRAIN_DEVICE=cpu|cuda|mps`
-wymusza urządzenie (MPS = Apple GPU, eksperymentalnie, nieprzetestowane).
+Skrót: `run_local.bat` (Windows) lub `./run_local.sh` (Mac/Linux). `GRAIN_DEVICE=cpu|cuda|mps` wymusza
+urządzenie (MPS = Apple GPU, eksperymentalnie, nieprzetestowane). Aplikacja pokazuje w panelu bocznym,
+czy liczy na GPU czy na procesorze.
 
-## Modele segmentacji
-Domyślnie SAM ViT-B (Hugging Face). Dodatkowo (menu „Model segmentacji”): **SAM 2.1**, **MobileSAM**,
-**FastSAM** — przez pakiet `ultralytics`, który **nie jest** w domyślnych wymaganiach (ciągnie drugi OpenCV
-i na hostingu mógłby zepsuć aplikację); doinstaluj go lokalnie: `pip install ultralytics`. Wagi pobierają się
-same z GitHuba do `~/.cache/grain_analyzer/weights` (`GRAIN_WEIGHTS_DIR`). **SAM-HQ** (Hugging Face) i
-**SAM 3** (wagi wymagają zgody na Hugging Face; ustaw `GRAIN_SAM3_WEIGHTS`) są w kodzie, ale
-**nieprzetestowane** — oznaczone w menu. Wyniki porównania na jednym kafelku: patrz opis zmian.
-
-## Kalibracja modelu odpału (Kuz-Ram)
-W wynikach trybu „Dron” (gdy da się dopasować Rosina–Rammlera) jest panel **ka i kn**. Wpisujesz dane odpału
-(D, B, S, H, W, Q, BCL, CCL, siła MW, przyjęte A); aplikacja liczy predykcję Kuz-Ram (X50, n, K) i porównuje ją
-z rozkładem zmierzonym ze zdjęcia: **ka = A zmierzone / A przyjęte**, **kn = n zmierzone / n z modelu**.
-Wzory (Cunningham) są w `src/grain_analyzer/blast.py` — zweryfikuj je z normą u siebie. Zdjęcie pokazuje powierzchnię
-hałdy, więc X50 bywa zawyżone, a n jest wrażliwe; współczynniki z jednego odpału są orientacyjne.
-
-## Tryb „Dron” (hałdy urobku, zdjęcia ukośne)
-Cała hałda na jednym zdjęciu (np. DJI Matrice 3D/4D). Skala musi wynikać z czegoś o znanym
-rozmiarze w kadrze — do wyboru w panelu:
-- **człowiek** (domyślnie 1,75 m): klikasz czubek głowy i stopy,
-- **ściana o znanej wysokości**: klikasz górną i dolną krawędź (jedną pionową linią), podajesz wysokość
-  i nachylenie ściany (pochylona od kamery daje inną skalę niż pionowa),
-- **znacznik ArUco na ziemi**: wykrywany automatycznie.
-
-Wszystkie trzy sprowadzają się do wysokości kamery nad terenem; z niej, z kąta kamery i ogniskowej
-(metadane DJI w oryginalnym pliku, inaczej ręcznie) liczona jest skala dla każdego wiersza zdjęcia.
-Dalej: klikasz prostokąt hałdy; SAM działa na kafelkach; pomiar z lokalną skalą.
-
-Zamiast suwaków rozdzielczości wybierasz **najmniejszy kamień do zmierzenia [cm]**; aplikacja sama
-dobiera rozdzielczość i od razu pokazuje, ile to kafelków i jak drobne kamienie faktycznie da się
-zmierzyć na tym zdjęciu. Segmentacja (wolna) jest zapamiętywana: zmiana źródła skali, wzrostu
-człowieka/ściany albo statystyk przelicza się natychmiast, bez ponownego SAM-a.
-
-**Drobnica** (kamienie mniejsze niż próg pomiaru) nie jest widoczna na zdjęciu, więc wynik ma 3 warstwy:
+## Drobnica (kamienie mniejsze niż próg pomiaru)
+Nie jest widoczna na zdjęciu, więc wynik ma 3 warstwy:
 1. *Skład powierzchni według frakcji* — zmierzone udziały klas + jawny wiersz „niezmierzone”.
 2. *Granice niepewności* — dolna (niezmierzone pominięte) i górna (całe niezmierzone = drobnica).
-3. *Szacunek dla całej hałdy* — dopasowanie rozkładu Rosina–Rammlera do górnej krzywej i ekstrapolacja
-   poniżej progu (oznaczone jako szacunek; podane R²; przy złym dopasowaniu aplikacja go nie podaje).
+3. *Szacunek dla całej hałdy* — rozkład Rosina–Rammlera dopasowany do wiarygodnej części krzywej
+   (kamienie większe niż **próg dopasowania**) i przedłużony w dół (oznaczone jako szacunek; podane R²).
 
-Uwagi: skala zakłada, że hałda leży w płaszczyźnie terenu punktu odniesienia (wyższe partie wychodzą
-lekko zawyżone). Człowiek/znacznik < ~15 px daje mało dokładną kalibrację. Wynik jest orientacyjny.
+Próg dopasowania wyznacza się automatycznie osobno dla każdego zdjęcia. Aby porównać odstrzały,
+ustaw w „Zaawansowane” jeden próg (np. 25 cm) dla wszystkich zdjęć: X50 i n są wrażliwe na ten próg.
 
-## Jak zrobić zdjęcie (tryb ze znacznikiem)
-Wydrukuj znacznik ArUco (domyślnie słownik 4x4_50), zmierz **bok czarnego kwadratu** w mm i
-wpisz go w panelu. Połóż go w tej samej płaszczyźnie co ziarna, kamera możliwie prostopadle do podłoża.
+## Kalibracja modelu odpału (Kuz-Ram)
+Wpisujesz dane odpału (D, B, S, H, W, Q, BCL, CCL, siła MW, przyjęte A) — osobno dla każdego zdjęcia.
+Aplikacja liczy predykcję Kuz-Ram (X50, n, K) i porównuje ją z rozkładem zmierzonym ze zdjęcia:
+**ka = A zmierzone / A przyjęte**, **kn = n zmierzone / n z modelu**. Wzory (Cunningham) są w
+`src/grain_analyzer/blast.py` — zweryfikuj je z normą u siebie. Zdjęcie pokazuje powierzchnię hałdy, więc
+X50 bywa zawyżone, a n jest wrażliwe; współczynniki z jednego odpału są orientacyjne.
 
 ## Układ
 ```
-app.py                       UI
+app.py                       UI (kroki: zdjęcia → skala i obszar → dokładność → analiza → wyniki)
 src/grain_analyzer/
-  scale.py                   detekcja ArUco → mm/px
-  camera.py / drone.py       metadane DJI, skala z człowieka, kafelkowanie, pomiar z lokalną skalą
-  segmentation.py            SAM + selekcja masek (dedup, rozmiar, wykluczenie znacznika)
-  depth.py                   Depth Anything V2 (mapa względna 0–1)
-  measure.py                 ECD, Feret min/max, elipsa, kołowość, cechy głębi
-  stats.py                   D10/D50/D90 (liczbowe lub objętościowe ~d³), histogram
-  pipeline.py                analyze(): całość, modele wstrzykiwane (łatwe testy)
-  viz.py / export.py         nakładka konturów, histogram, CSV
+  camera.py / drone.py       metadane DJI, skala z człowieka/ściany/znacznika, kafelkowanie, pomiar
+  segmentation.py            FastSAM (ultralytics) + selekcja masek
+  stats.py                   krzywa uziarnienia, granice, Rosin–Rammler, frakcje
+  blast.py                   Kuz-Ram, ka i kn
+  pipeline.py                segment_drone / measure_drone: całość, model wstrzykiwany (łatwe testy)
+  viz.py / export.py         kontury kolorowane wg rozmiaru, krzywe, CSV
+  scale.py / measure.py / depth.py   znacznik ArUco, kształt ziarna, głębia (biblioteka; poza interfejsem)
 tests/
 ```
 
 ## Ograniczenia (świadome)
-- Depth Anything V2 daje głębię **względną**, nie metryczną — nie przelicza px→mm. Służy do
-  odrzucania obiektów z tła (robust z-score) i kolumny `rel_height` (bez jednostki).
-- Pomiar jest 2D (rzut ziarna); D-percentyle „objętościowe” zakładają podobny kształt i gęstość
-  ziaren, więc nie są wprost równoważne analizie sitowej.
-- Skala jest jedna na cały kadr — działa przy płaskiej warstwie ziaren i kamerze prostopadłej.
-- Gęsto stykające się ziarna mogą być sklejone przez SAM; sprawdź podgląd konturów.
+- Skala zakłada, że hałda leży w płaszczyźnie terenu punktu odniesienia (wyższe partie wychodzą lekko
+  zawyżone). Człowiek/znacznik < ~15 px daje mało dokładną kalibrację.
+- Pomiar jest 2D (rzut ziarna) i dotyczy powierzchni hałdy, nie całej objętości; to nie jest wprost
+  analiza sitowa. Wynik jest orientacyjny.
+- Gęsto stykające się ziarna mogą być sklejone; sprawdź podgląd konturów.

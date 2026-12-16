@@ -182,7 +182,7 @@ def test_fastsam_adapter_lifts_the_300_detection_cap():
     """ultralytics keeps only max_det=300 detections per image by default: the adapter must raise it,
     otherwise small stones in a dense pile are silently dropped (observed on a real tile)."""
     import torch
-    from grain_analyzer.segmentation import SEGMENTERS, UltralyticsSegmenter
+    from grain_analyzer.segmentation import SEGMENTER, UltralyticsSegmenter
 
     seen = {}
 
@@ -199,5 +199,4 @@ def test_fastsam_adapter_lifts_the_300_detection_cap():
     seg._model = FakeModel()
     out = seg.segment(np.zeros((16, 16, 3), np.uint8))
     assert len(out) == 2 and seen["max_det"] >= 1000 and seen["retina_masks"] is True
-    spec = SEGMENTERS["fastsam"]
-    assert spec.tile < 1024 and spec.max_tiles > SEGMENTERS["sam-b"].max_tiles
+    assert SEGMENTER.tile < 1024 and SEGMENTER.max_tiles > 8

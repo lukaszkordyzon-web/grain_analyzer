@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "grain_analyzer"
 version = "0.1.0"
-description = "Grain size analysis from photos: SAM + Depth Anything V2 + ArUco scale marker"
+description = "Grain size analysis from photos: FastSAM segmentation, scale from a person / wall / ArUco marker"
 requires-python = ">=3.10"
 
 [tool.setuptools.packages.find]
