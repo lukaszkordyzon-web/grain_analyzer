@@ -14,6 +14,7 @@ from PIL import Image, ImageOps
 
 sys.path.insert(0, str(Path(__file__).parent / "src"))
 
+from grain_analyzer import ui  # noqa: E402
 from grain_analyzer.camera import DEFAULT_FOCAL_35MM, read_camera_meta  # noqa: E402
 from grain_analyzer.export import grains_csv, summary_csv  # noqa: E402
 from grain_analyzer.measure import SIZE_METRICS  # noqa: E402
@@ -25,7 +26,24 @@ from grain_analyzer.stats import WEIGHTINGS, rr_x50  # noqa: E402
 from grain_analyzer.viz import draw_overlay, plot_histogram, plot_psd  # noqa: E402
 
 st.set_page_config(page_title="Analiza uziarnienia hałdy", layout="wide", initial_sidebar_state="collapsed")
-st.title("Analiza uziarnienia hałdy ze zdjęć z drona")
+st.markdown(f"<style>{(Path(__file__).parent / 'theme.css').read_text(encoding='utf-8')}</style>",
+            unsafe_allow_html=True)
+st.markdown(ui.topbar("Analiza uziarnienia hałdy ze zdjęć z drona", "Pomiar uziarnienia · FastSAM"),
+            unsafe_allow_html=True)
+rail_slot = st.empty()
+
+
+def draw_rail(done: list[bool]):
+    """Step rail with status dots: done / the first unfinished step is active / todo."""
+    labels = ["Zdjęcia", "Skala i obszar", "Dokładność", "Analiza i wyniki"]
+    first = next((i for i, d in enumerate(done) if not d), len(done) - 1)
+    rail_slot.markdown(ui.rail([(lab, "done" if done[i] else ("active" if i == first else "todo"),
+                                 f"krok-{i + 1}") for i, lab in enumerate(labels)]),
+                       unsafe_allow_html=True)
+
+
+def anchor(n: int):
+    st.markdown(f'<div id="krok-{n}" class="anchor"></div>', unsafe_allow_html=True)
 
 KR_FIELDS = ("kr_D", "kr_B", "kr_S", "kr_H", "kr_W", "kr_Q", "kr_E", "kr_BCL", "kr_CCL", "kr_A")
 TARGETS_CM = [10, 15, 20, 25, 30, 40, 50, 60, 80]
@@ -157,18 +175,27 @@ def results_view(res, label, wt, bins, fk):
         return
     est = res.estimate
     heads = est["D"] if est else res.percentiles
-    c = st.columns(5)
-    c[0].metric("Zmierzone kamienie", len(res.grains))
 
     def d_text(k, v):
         if not est:
-            return f"{v:.1f} mm"
-        return f"{v:.0f} mm" if np.isfinite(v) else f"< {est['floor_mm']:.0f} mm"
+            return f"{v:.1f}"
+        return f"{v:.0f}" if np.isfinite(v) else f"< {est['floor_mm']:.0f}"
 
-    for col, (k, v) in zip(c[1:4], heads.items()):
-        col.metric(k + (" (szacunek)" if est else ""), d_text(k, v))
-    c[4].metric("Skala (mediana)", f"{res.scale.mm_per_px:.3f} mm/px", res.scale.method,
-                delta_color="off")
+    chips = [ui.tile("Zmierzone kamienie", str(len(res.grains)), "", "ok")]
+    for k, v in heads.items():
+        chips.append(ui.tile(k + (" (szacunek)" if est else ""), d_text(k, v), "mm",
+                             "caution" if est else "ok"))
+    if est:
+        f = est["fit"]
+        chips += [ui.tile("X50 Rosin–Rammler", f"{rr_x50(f):.0f}", "mm", "caution"),
+                  ui.tile("n (jednorodność)", f"{f['n']:.2f}", "", "caution"),
+                  ui.tile("R² dopasowania", f"{f['r2']:.3f}", "", "ok" if f["r2"] >= 0.97 else "caution")]
+    if res.bounds:
+        u = res.bounds["unmeasured_fraction"]
+        chips.append(ui.tile("Niezmierzone", f"{u:.0%}", "", "alert" if u > 0.5 else "caution",
+                             "poniżej progu, szczeliny, cień"))
+    chips.append(ui.tile("Skala (mediana)", f"{res.scale.mm_per_px:.3f}", "mm/px", "", res.scale.method))
+    st.markdown(ui.tiles(chips), unsafe_allow_html=True)
     if est:
         lo = est["D_low"]
         extreme = ", ".join(f"{k} ≥ {v:.0f} mm" for k, v in lo.items() if np.isfinite(v)
@@ -395,20 +422,22 @@ with st.sidebar:
     with st.expander("Informacje o wersji"):
         st.json(version_info())
 
-# ------------------------------------------------------------------ 1. photos
-st.header("1. Zdjęcia")
-uploads = st.file_uploader("Wgraj zdjęcia z drona (oryginały z metadanymi; może być kilka)",
-                           type=["jpg", "jpeg", "png", "tif", "tiff", "bmp"], accept_multiple_files=True)
-with st.expander("Jak to działa", expanded=not uploads):
-    st.markdown(
-        "1. **Wgraj** jedno lub kilka zdjęć hałdy.\n"
-        "2. **Zaznacz skalę**: kliknij człowieka (głowa i stopy) albo ścianę o znanej wysokości "
-        "(góra i dół), potem dwa rogi obszaru hałdy.\n"
-        "3. **Wybierz, jak drobne kamienie mierzyć**, i naciśnij **Analizuj**.\n"
-        "4. Dostajesz krzywą uziarnienia, D10/D50/D90, kontury i kalibrację Kuz-Ram. Dla kilku zdjęć "
-        "powstaje tabela porównawcza.")
-if not uploads:
-    st.stop()
+with st.container(key="sec1"):
+    anchor(1)
+    st.header("1. Zdjęcia")
+    uploads = st.file_uploader("Wgraj zdjęcia z drona (oryginały z metadanymi; może być kilka)",
+                               type=["jpg", "jpeg", "png", "tif", "tiff", "bmp"], accept_multiple_files=True)
+    with st.expander("Jak to działa", expanded=not uploads):
+        st.markdown(
+            "1. **Wgraj** jedno lub kilka zdjęć hałdy.\n"
+            "2. **Zaznacz skalę**: kliknij człowieka (głowa i stopy) albo ścianę o znanej wysokości "
+            "(góra i dół), potem dwa rogi obszaru hałdy.\n"
+            "3. **Wybierz, jak drobne kamienie mierzyć**, i naciśnij **Analizuj**.\n"
+            "4. Dostajesz krzywą uziarnienia, D10/D50/D90, kontury i kalibrację Kuz-Ram. Dla kilku zdjęć "
+            "powstaje tabela porównawcza.")
+    if not uploads:
+        draw_rail([False] * 4)
+        st.stop()
 
 files = {f"{u.name}|{u.size}": u for u in uploads}
 names = {k: u.name for k, u in files.items()}
@@ -454,201 +483,213 @@ def cw(fn, name, label, default, **kw):
 
 
 # ------------------------------------------------------------------ 2. scale + area
-st.header("2. Skala i obszar hałdy")
-ref = cw(st.radio, "ref", "Skąd wziąć skalę?", "person",
-         options=list(REFERENCES), format_func=REFERENCES.get, horizontal=True,
-         help="Zaznaczasz na zdjęciu coś o znanym rozmiarze. Człowiek i ściana wymagają kliknięcia "
-              "dwóch punktów; znacznik jest wykrywany sam.")
-st.session_state.last_ref = ref
-if cfg.get("ref_prev") not in (None, ref):                    # another reference: its own points
-    pts.pop("head", None)
-    pts.pop("feet", None)
-    st.session_state.pop(f"step_{fk}", None)
-cfg["ref_prev"] = ref
 
-c1, c2 = st.columns(2)
-if ref == "person":
-    with c1:
-        cw(st.number_input, "person_h", "Wzrost człowieka w kadrze [m]", 1.75, min_value=1.2,
-           max_value=2.2, step=0.05)
-elif ref == "wall":
-    with c1:
-        cw(st.number_input, "wall_h", "Wysokość ściany [m]", 10.0, min_value=1.0, max_value=100.0, step=0.5)
-    with c2:
-        slopes = {"Pionowa": 90.0, "Lekko pochylona (ok. 80°)": 80.0, "Mocno pochylona (ok. 70°)": 70.0}
-        sel = cw(st.selectbox, "slope_name", "Nachylenie ściany", "Pionowa", options=list(slopes),
-                 help="Ściana pochylona od kamery daje inną skalę niż pionowa.")
-        cfg["wall_slope"] = slopes[sel]
-else:
-    with c1:
-        cw(st.number_input, "marker_mm", "Bok znacznika ArUco [mm]", 200.0, min_value=20.0,
-           max_value=5000.0)
-    with c2:
-        cw(st.selectbox, "marker_dict", "Słownik ArUco", "4x4_50", options=list(ARUCO_DICTS))
-pitch0 = abs(meta.gimbal_pitch_deg) if meta.gimbal_pitch_deg is not None else 45.0
-focal0 = float(meta.focal_35mm or DEFAULT_FOCAL_35MM)
-cam_ok = meta.gimbal_pitch_deg is not None and meta.focal_35mm is not None
-with st.expander("Kamera: kąt i ogniskowa " + ("(wczytane z metadanych ✓)" if cam_ok
-                                               else "(⚠ brak w metadanych, sprawdź)"), expanded=not cam_ok):
-    cw(st.number_input, "pitch", "Kąt kamery w dół [°] (90 = prosto w dół)", float(pitch0),
-       min_value=5.0, max_value=90.0, step=1.0,
-       help="Z metadanych DJI (GimbalPitchDegree); jeśli ich brak, wpisz z aplikacji DJI Pilot.")
-    cw(st.number_input, "focal", "Ogniskowa ekw. 35 mm [mm]", focal0, min_value=8.0, max_value=200.0, step=1.0)
-from streamlit_image_coordinates import streamlit_image_coordinates  # noqa: E402
+with st.container(key="sec2"):
+    anchor(2)
+    st.header("2. Skala i obszar hałdy")
+    ref = cw(st.radio, "ref", "Skąd wziąć skalę?", "person",
+             options=list(REFERENCES), format_func=REFERENCES.get, horizontal=True,
+             help="Zaznaczasz na zdjęciu coś o znanym rozmiarze. Człowiek i ściana wymagają kliknięcia "
+                  "dwóch punktów; znacznik jest wykrywany sam.")
+    st.session_state.last_ref = ref
+    if cfg.get("ref_prev") not in (None, ref):                    # another reference: its own points
+        pts.pop("head", None)
+        pts.pop("feet", None)
+        st.session_state.pop(f"step_{fk}", None)
+    cfg["ref_prev"] = ref
 
-STEPS = [(k, f"{i + 1}. {lab}") for i, (k, lab) in enumerate(step_defs(ref))]
-keys = [k for k, _ in STEPS]
-first_missing = next((i for i, k in enumerate(keys) if k not in pts), len(keys) - 1)
-if f"step_{fk}" not in st.session_state:
-    st.session_state[f"step_{fk}"] = first_missing
-if f"_next_{fk}" in st.session_state:                          # auto-advance after a click
-    st.session_state[f"step_{fk}"] = min(st.session_state.pop(f"_next_{fk}"), len(STEPS) - 1)
-if st.session_state[f"step_{fk}"] >= len(STEPS):
-    st.session_state[f"step_{fk}"] = 0
-n_done = sum(k in pts for k in keys)
-if n_done < len(keys):
-    todo = STEPS[first_missing][1][3:]
-    st.info(f"**Zaznaczone {n_done} z {len(keys)}. Teraz kliknij na zdjęciu: {todo}**")
-else:
-    st.success("Wszystkie punkty zaznaczone. Aby poprawić punkt, wybierz go poniżej i kliknij nowe miejsce.")
-
-
-def undo_point():
-    for i in range(len(keys) - 1, -1, -1):
-        if keys[i] in pts:
-            pts.pop(keys[i])
-            st.session_state[f"step_{fk}"] = i
-            return
-
-
-def clear_points():
-    pts.clear()
-    st.session_state[f"step_{fk}"] = 0
-
-
-step = st.radio("Który punkt ustawiasz?", range(len(STEPS)), horizontal=True,
-                format_func=lambda i: STEPS[i][1], key=f"step_{fk}")
-b1, b2, _ = st.columns([1, 1, 2])
-b1.button("↩ Cofnij punkt", on_click=undo_point, disabled=not pts)
-b2.button("🗑 Wyczyść punkty", on_click=clear_points, disabled=not pts)
-
-DW = min(1000, W)
-sc = DW / W
-prev = cv2.resize(image, (DW, round(H * sc)), interpolation=cv2.INTER_AREA)
-for key, col in (("head", (255, 0, 255)), ("feet", (255, 0, 255)),
-                 ("roi0", (255, 160, 0)), ("roi1", (255, 160, 0))):
-    if key in pts:
-        cv2.circle(prev, (int(pts[key][0] * sc), int(pts[key][1] * sc)), 6, col, 2)
-if "head" in pts and "feet" in pts:
-    cv2.line(prev, tuple(int(v * sc) for v in pts["head"]),
-             tuple(int(v * sc) for v in pts["feet"]), (255, 0, 255), 2)
-if "roi0" in pts and "roi1" in pts:
-    cv2.rectangle(prev, tuple(int(v * sc) for v in pts["roi0"]),
-                  tuple(int(v * sc) for v in pts["roi1"]), (255, 160, 0), 2)
-
-# one click widget and one "last click" per photo: otherwise the previous photo's last click
-# comes back as a "new" click after switching and moves a point
-click = streamlit_image_coordinates(Image.fromarray(prev), key=f"img_click_{fk}", width=DW)
-last_clicks = st.session_state.setdefault("last_click_by", {})
-if click and (click["x"], click["y"]) != last_clicks.get(fk):
-    last_clicks[fk] = (click["x"], click["y"])
-    pts[STEPS[step][0]] = (click["x"] / sc, click["y"] / sc)
-    if step < len(STEPS) - 1:
-        st.session_state[f"_next_{fk}"] = step + 1
-    st.rerun()
-st.caption({
-    "person": "Człowiek jest tylko linijką skali: kliknij dokładnie czubek głowy i stopy. ",
-    "wall": "Kliknij górną i dolną krawędź ściany jedną pionową linią; dół musi leżeć na "
-            "tym samym terenie co hałda. ",
-    "marker": "Znacznik zostanie znaleziony automatycznie. ",
-}[ref] + f"Obszar hałdy zawęża analizę do kamieni (bez ścian, kałuż i podłoża). Zdjęcie: {W}×{H} px.")
-
-# ------------------------------------------------------------------ 3. how fine
-st.header("3. Jak drobne kamienie mierzyć?")
-target_cm = st.select_slider(
-    "Najmniejszy kamień do zmierzenia [cm]", TARGETS_CM, value=st.session_state.get("target_cm", 25),
-    key="target_cm",
-    help="Aplikacja sama dobiera rozdzielczość. Drobniejsze kamienie = więcej obliczeń i zdjęcie "
-         "o odpowiednio wysokiej rozdzielczości.")
-with st.expander("Zaawansowane"):
-    tile = st.slider("Rozmiar kafelka [px]", 480, 1280, SEGMENTER.tile, 32, key="tile",
-                     help="Mniejszy kafelek = więcej kafelków (dłużej), ale drobniejsze kamienie "
-                          "i mniej pamięci. Domyślnie 640 px.")
-    min_d = st.slider("Min. średnica kamienia [px]", 6, 60, 12, key="min_d",
-                      help="Mniejsze obiekty nie są liczone (nierozróżnialne).")
-    max_frac = st.slider("Maks. pole kamienia [% obszaru]", 0.2, 10.0, 2.0, key="max_frac") / 100
-    shadow_on = st.checkbox("Odrzucaj cienie (ciemne, jednolite plamy)", True, key="shadow_on",
-                            help="Rzucany cień obok głazu bywa obrysowany jak kamień. "
-                                 "Ciemny kamień w zacienionym miejscu zostaje.")
-    max_stone_m = st.number_input("Maks. rozmiar kamienia [m]", 0.5, 20.0, 3.0, 0.5, key="max_stone_m",
-                                  help="Większe „kamienie” to zwykle maski cienia lub ściany.")
-    fit_cm = st.number_input("Próg dopasowania Rosina–Rammlera [cm] (0 = automatycznie)", 0, 200, 0, 5,
-                             key="fit_cm",
-                             help="Rozkład Rosina–Rammlera jest dopasowywany tylko do kamieni większych niż "
-                                  "ten próg. Ustaw ten sam próg (np. 25 cm) dla wszystkich zdjęć, aby "
-                                  "wyniki były porównywalne.")
-    metric = st.selectbox("Miara wielkości", list(SIZE_METRICS), format_func=SIZE_METRICS.get, key="metric")
-    weighting = st.radio("Ważenie krzywej i D10/D50/D90", list(WEIGHTINGS), index=1,
-                         format_func=WEIGHTINGS.get, key="weighting",
-                         help="Dla zdjęć z góry standardem jest udział powierzchni. Drobnica (frakcje, "
-                              "szacunek, granice) jest liczona tylko dla tego ważenia.")
-    bins = st.slider("Liczba przedziałów histogramu pomocniczego", 5, 60, 20, key="bins")
-S = Settings(target_cm, tile, min_d, max_frac, shadow_on, max_stone_m, int(fit_cm), metric, weighting, bins)
-
-pl = plan_photo(image, cfg, pts, S)
-can_run = False
-if pl is None:
-    st.caption("Zaznacz wszystkie punkty (krok 2), aby zobaczyć, jak drobne kamienie da się zmierzyć.")
-else:
-    cache = st.session_state.get("seg_cache")
-    cached = bool(cache and cache[0] == app_key(fk, S, pl["roi"]))
-    max_side, n_t, base = (cache[2] if cached else pl["max_side"]), pl["n_t"], pl["base"]
-    if cached:
-        n_t, _ = plan_drone((H, W), pl["roi"], dataclasses.replace(base, max_side=max_side))
-    if pl["need"] > pl["long_side"]:
-        st.warning(f"To zdjęcie ma za małą rozdzielczość, by mierzyć kamienie od {target_cm} cm (przy pełnej "
-                   f"rozdzielczości najmniejszy mierzony kamień to ok. {min_d * pl['s_orig'] / 10:.0f} cm). "
-                   "Użyję pełnej rozdzielczości.")
-    achieved_cm = min_d * pl["s_orig"] * pl["long_side"] / max_side / 10
-    sec = st.session_state.get("sec_per_tile")
-    msg = (f"Najmniejszy mierzony kamień ≈ **{achieved_cm:.0f} cm** · rozdzielczość robocza {max_side} px · "
-           f"kafelków: **{n_t}** (limit {base.max_tiles})"
-           + (f" · ok. {n_t * sec / 60:.1f} min" if sec and not cached else "") + ".")
-    if cached:
-        msg += " Segmentacja jest już policzona: zmiana skali i statystyk jest natychmiastowa."
-    if n_t > base.max_tiles:
-        fits = next((t for t in TARGETS_CM if pl["plan_for"](t)[2] <= base.max_tiles), None)
-        st.warning(msg + " To za dużo dla tego serwera. "
-                   + (f"Wybierz kamienie od ≥ {fits} cm" if fits else "Zaznacz mniejszy obszar hałdy") + ".")
+    c1, c2 = st.columns(2)
+    if ref == "person":
+        with c1:
+            cw(st.number_input, "person_h", "Wzrost człowieka w kadrze [m]", 1.75, min_value=1.2,
+               max_value=2.2, step=0.05)
+    elif ref == "wall":
+        with c1:
+            cw(st.number_input, "wall_h", "Wysokość ściany [m]", 10.0, min_value=1.0, max_value=100.0, step=0.5)
+        with c2:
+            slopes = {"Pionowa": 90.0, "Lekko pochylona (ok. 80°)": 80.0, "Mocno pochylona (ok. 70°)": 70.0}
+            sel = cw(st.selectbox, "slope_name", "Nachylenie ściany", "Pionowa", options=list(slopes),
+                     help="Ściana pochylona od kamery daje inną skalę niż pionowa.")
+            cfg["wall_slope"] = slopes[sel]
     else:
-        st.caption(msg)
-        can_run = True
+        with c1:
+            cw(st.number_input, "marker_mm", "Bok znacznika ArUco [mm]", 200.0, min_value=20.0,
+               max_value=5000.0)
+        with c2:
+            cw(st.selectbox, "marker_dict", "Słownik ArUco", "4x4_50", options=list(ARUCO_DICTS))
+    pitch0 = abs(meta.gimbal_pitch_deg) if meta.gimbal_pitch_deg is not None else 45.0
+    focal0 = float(meta.focal_35mm or DEFAULT_FOCAL_35MM)
+    cam_ok = meta.gimbal_pitch_deg is not None and meta.focal_35mm is not None
+    with st.expander("Kamera: kąt i ogniskowa " + ("(wczytane z metadanych ✓)" if cam_ok
+                                                   else "(⚠ brak w metadanych, sprawdź)"), expanded=not cam_ok):
+        cc1, cc2 = st.columns(2)
+        with cc1:
+            cw(st.number_input, "pitch", "Kąt kamery w dół [°] (90 = prosto w dół)", float(pitch0),
+               min_value=5.0, max_value=90.0, step=1.0,
+               help="Z metadanych DJI (GimbalPitchDegree); jeśli ich brak, wpisz z aplikacji DJI Pilot.")
+        with cc2:
+            cw(st.number_input, "focal", "Ogniskowa ekw. 35 mm [mm]", focal0, min_value=8.0, max_value=200.0,
+               step=1.0)
+    from streamlit_image_coordinates import streamlit_image_coordinates  # noqa: E402
 
-# ------------------------------------------------------------------ 4. analyse
-st.header("4. Analiza")
-ready = [k for k in files if is_ready(photos[k])]
-a1, a2 = st.columns([1, 1])
-go_one = a1.button("▶ Analizuj to zdjęcie", type="primary", disabled=not can_run)
-go_all = a2.button(f"▶▶ Analizuj wszystkie gotowe zdjęcia ({len(ready)})",
-                   disabled=len(ready) < 2) if len(files) > 1 else False
-if not can_run and pl is None:
-    st.caption("Przycisk odblokuje się, gdy zaznaczysz wszystkie punkty.")
+    STEPS = [(k, f"{i + 1}. {lab}") for i, (k, lab) in enumerate(step_defs(ref))]
+    keys = [k for k, _ in STEPS]
+    first_missing = next((i for i, k in enumerate(keys) if k not in pts), len(keys) - 1)
+    if f"step_{fk}" not in st.session_state:
+        st.session_state[f"step_{fk}"] = first_missing
+    if f"_next_{fk}" in st.session_state:                          # auto-advance after a click
+        st.session_state[f"step_{fk}"] = min(st.session_state.pop(f"_next_{fk}"), len(STEPS) - 1)
+    if st.session_state[f"step_{fk}"] >= len(STEPS):
+        st.session_state[f"step_{fk}"] = 0
+    n_done = sum(k in pts for k in keys)
+    if n_done < len(keys):
+        todo = STEPS[first_missing][1][3:]
+        st.info(f"**Zaznaczone {n_done} z {len(keys)}. Teraz kliknij na zdjęciu: {todo}**")
+    else:
+        st.success("Wszystkie punkty zaznaczone. Aby poprawić punkt, wybierz go poniżej i kliknij nowe miejsce.")
 
-todo = [fk] if go_one else (ready if go_all else [])
-errors = []
-if todo:
-    bar = st.progress(0.0, "Start…")
-    try:
-        for i, k in enumerate(todo):
-            label = f"Zdjęcie {i + 1}/{len(todo)}: " if len(todo) > 1 else ""
-            try:
-                run_photo(k, files[k], S, bar, label)
-            except ValueError as e:
-                errors.append(f"{names[k]}: {e}")
-    finally:
-        bar.empty()
-for e in errors:
-    st.error(e)
+
+    def undo_point():
+        for i in range(len(keys) - 1, -1, -1):
+            if keys[i] in pts:
+                pts.pop(keys[i])
+                st.session_state[f"step_{fk}"] = i
+                return
+
+
+    def clear_points():
+        pts.clear()
+        st.session_state[f"step_{fk}"] = 0
+
+
+    step = st.radio("Który punkt ustawiasz?", range(len(STEPS)), horizontal=True,
+                    format_func=lambda i: STEPS[i][1], key=f"step_{fk}")
+    b1, b2, _ = st.columns([1, 1, 2])
+    b1.button("↩ Cofnij punkt", on_click=undo_point, disabled=not pts)
+    b2.button("🗑 Wyczyść punkty", on_click=clear_points, disabled=not pts)
+
+    DW = min(1000, W)
+    sc = DW / W
+    prev = cv2.resize(image, (DW, round(H * sc)), interpolation=cv2.INTER_AREA)
+    for key, col in (("head", (255, 0, 255)), ("feet", (255, 0, 255)),
+                     ("roi0", (255, 160, 0)), ("roi1", (255, 160, 0))):
+        if key in pts:
+            cv2.circle(prev, (int(pts[key][0] * sc), int(pts[key][1] * sc)), 6, col, 2)
+    if "head" in pts and "feet" in pts:
+        cv2.line(prev, tuple(int(v * sc) for v in pts["head"]),
+                 tuple(int(v * sc) for v in pts["feet"]), (255, 0, 255), 2)
+    if "roi0" in pts and "roi1" in pts:
+        cv2.rectangle(prev, tuple(int(v * sc) for v in pts["roi0"]),
+                      tuple(int(v * sc) for v in pts["roi1"]), (255, 160, 0), 2)
+
+    # one click widget and one "last click" per photo: otherwise the previous photo's last click
+    # comes back as a "new" click after switching and moves a point
+    click = streamlit_image_coordinates(Image.fromarray(prev), key=f"img_click_{fk}", width=DW)
+    last_clicks = st.session_state.setdefault("last_click_by", {})
+    if click and (click["x"], click["y"]) != last_clicks.get(fk):
+        last_clicks[fk] = (click["x"], click["y"])
+        pts[STEPS[step][0]] = (click["x"] / sc, click["y"] / sc)
+        if step < len(STEPS) - 1:
+            st.session_state[f"_next_{fk}"] = step + 1
+        st.rerun()
+    st.caption({
+        "person": "Człowiek jest tylko linijką skali: kliknij dokładnie czubek głowy i stopy. ",
+        "wall": "Kliknij górną i dolną krawędź ściany jedną pionową linią; dół musi leżeć na "
+                "tym samym terenie co hałda. ",
+        "marker": "Znacznik zostanie znaleziony automatycznie. ",
+    }[ref] + f"Obszar hałdy zawęża analizę do kamieni (bez ścian, kałuż i podłoża). Zdjęcie: {W}×{H} px.")
+
+
+with st.container(key="sec3"):
+    anchor(3)
+    st.header("3. Jak drobne kamienie mierzyć?")
+    target_cm = st.select_slider(
+        "Najmniejszy kamień do zmierzenia [cm]", TARGETS_CM, value=st.session_state.get("target_cm", 25),
+        key="target_cm",
+        help="Aplikacja sama dobiera rozdzielczość. Drobniejsze kamienie = więcej obliczeń i zdjęcie "
+             "o odpowiednio wysokiej rozdzielczości.")
+    with st.expander("Zaawansowane"):
+        tile = st.slider("Rozmiar kafelka [px]", 480, 1280, SEGMENTER.tile, 32, key="tile",
+                         help="Mniejszy kafelek = więcej kafelków (dłużej), ale drobniejsze kamienie "
+                              "i mniej pamięci. Domyślnie 640 px.")
+        min_d = st.slider("Min. średnica kamienia [px]", 6, 60, 12, key="min_d",
+                          help="Mniejsze obiekty nie są liczone (nierozróżnialne).")
+        max_frac = st.slider("Maks. pole kamienia [% obszaru]", 0.2, 10.0, 2.0, key="max_frac") / 100
+        shadow_on = st.checkbox("Odrzucaj cienie (ciemne, jednolite plamy)", True, key="shadow_on",
+                                help="Rzucany cień obok głazu bywa obrysowany jak kamień. "
+                                     "Ciemny kamień w zacienionym miejscu zostaje.")
+        max_stone_m = st.number_input("Maks. rozmiar kamienia [m]", 0.5, 20.0, 3.0, 0.5, key="max_stone_m",
+                                      help="Większe „kamienie” to zwykle maski cienia lub ściany.")
+        fit_cm = st.number_input("Próg dopasowania Rosina–Rammlera [cm] (0 = automatycznie)", 0, 200, 0, 5,
+                                 key="fit_cm",
+                                 help="Rozkład Rosina–Rammlera jest dopasowywany tylko do kamieni większych niż "
+                                      "ten próg. Ustaw ten sam próg (np. 25 cm) dla wszystkich zdjęć, aby "
+                                      "wyniki były porównywalne.")
+        metric = st.selectbox("Miara wielkości", list(SIZE_METRICS), format_func=SIZE_METRICS.get, key="metric")
+        weighting = st.radio("Ważenie krzywej i D10/D50/D90", list(WEIGHTINGS), index=1,
+                             format_func=WEIGHTINGS.get, key="weighting",
+                             help="Dla zdjęć z góry standardem jest udział powierzchni. Drobnica (frakcje, "
+                                  "szacunek, granice) jest liczona tylko dla tego ważenia.")
+        bins = st.slider("Liczba przedziałów histogramu pomocniczego", 5, 60, 20, key="bins")
+    S = Settings(target_cm, tile, min_d, max_frac, shadow_on, max_stone_m, int(fit_cm), metric, weighting, bins)
+
+    pl = plan_photo(image, cfg, pts, S)
+    can_run = False
+    if pl is None:
+        st.caption("Zaznacz wszystkie punkty (krok 2), aby zobaczyć, jak drobne kamienie da się zmierzyć.")
+    else:
+        cache = st.session_state.get("seg_cache")
+        cached = bool(cache and cache[0] == app_key(fk, S, pl["roi"]))
+        max_side, n_t, base = (cache[2] if cached else pl["max_side"]), pl["n_t"], pl["base"]
+        if cached:
+            n_t, _ = plan_drone((H, W), pl["roi"], dataclasses.replace(base, max_side=max_side))
+        if pl["need"] > pl["long_side"]:
+            st.warning(f"To zdjęcie ma za małą rozdzielczość, by mierzyć kamienie od {target_cm} cm (przy pełnej "
+                       f"rozdzielczości najmniejszy mierzony kamień to ok. {min_d * pl['s_orig'] / 10:.0f} cm). "
+                       "Użyję pełnej rozdzielczości.")
+        achieved_cm = min_d * pl["s_orig"] * pl["long_side"] / max_side / 10
+        sec = st.session_state.get("sec_per_tile")
+        msg = (f"Najmniejszy mierzony kamień ≈ **{achieved_cm:.0f} cm** · rozdzielczość robocza {max_side} px · "
+               f"kafelków: **{n_t}** (limit {base.max_tiles})"
+               + (f" · ok. {n_t * sec / 60:.1f} min" if sec and not cached else "") + ".")
+        if cached:
+            msg += " Segmentacja jest już policzona: zmiana skali i statystyk jest natychmiastowa."
+        if n_t > base.max_tiles:
+            fits = next((t for t in TARGETS_CM if pl["plan_for"](t)[2] <= base.max_tiles), None)
+            st.warning(msg + " To za dużo dla tego serwera. "
+                       + (f"Wybierz kamienie od ≥ {fits} cm" if fits else "Zaznacz mniejszy obszar hałdy") + ".")
+        else:
+            st.caption(msg)
+            can_run = True
+
+
+with st.container(key="sec4"):
+    anchor(4)
+    st.header("4. Analiza")
+    ready = [k for k in files if is_ready(photos[k])]
+    a1, a2 = st.columns([1, 1])
+    go_one = a1.button("▶ Analizuj to zdjęcie", type="primary", disabled=not can_run)
+    go_all = a2.button(f"▶▶ Analizuj wszystkie gotowe zdjęcia ({len(ready)})",
+                       disabled=len(ready) < 2) if len(files) > 1 else False
+    if not can_run and pl is None:
+        st.caption("Przycisk odblokuje się, gdy zaznaczysz wszystkie punkty.")
+
+    todo = [fk] if go_one else (ready if go_all else [])
+    errors = []
+    if todo:
+        bar = st.progress(0.0, "Start…")
+        try:
+            for i, k in enumerate(todo):
+                label = f"Zdjęcie {i + 1}/{len(todo)}: " if len(todo) > 1 else ""
+                try:
+                    run_photo(k, files[k], S, bar, label)
+                except ValueError as e:
+                    errors.append(f"{names[k]}: {e}")
+        finally:
+            bar.empty()
+    for e in errors:
+        st.error(e)
+
 
 # ------------------------------------------------------------------ results
 if fk in results:
@@ -656,3 +697,5 @@ if fk in results:
     res, (label, wt, bins_) = results[fk]
     results_view(res, label, wt, bins_, fk)
 comparison_table(names)
+
+draw_rail([True, is_ready(ph), can_run or fk in results, fk in results])
