@@ -80,7 +80,7 @@ def _fmt(v, floor):
 
 def kuzram_panel(est, res, fk):
     """Calibration of the Kuz-Ram model: correction factors ka (rock factor) and kn (uniformity index).
-    Always shown in drone mode; without a usable Rosin-Rammler fit only the model prediction is computed."""
+    Without a usable Rosin-Rammler fit only the model prediction is computed. Returns (out, out_low)."""
     import pandas as pd
     from grain_analyzer.blast import BlastInputs, calibrate
 
@@ -90,74 +90,75 @@ def kuzram_panel(est, res, fk):
             st.session_state[f"{name}_{fk}"] = store[f"{name}_{fk}"]
     fit = est["fit"] if est else None
     x50_mm, n_meas = (rr_x50(fit), fit["n"]) if fit else (None, None)
-    with st.expander("Kalibracja modelu odpału Kuz-Ram: współczynniki ka i kn", expanded=est is None):
-        if est is None:
-            st.warning(
-                "Brak zmierzonego rozkładu Rosina–Rammlera, więc ka i kn nie da się policzyć. "
-                + ("Wybierz w „Zaawansowane” ważenie **powierzchniowe (d²)** i uruchom analizę ponownie."
-                   if not res.bounds else
-                   "Dopasowanie do wiarygodnej części krzywej nie było wiarygodne (R² poniżej 0,9 albo za mało "
-                   "punktów). Spróbuj zmniejszyć „Najmniejszy kamień do zmierzenia”.")
-                + " Możesz już teraz policzyć predykcję modelu z danych odpału.")
-        st.caption("Wpisz dane odpału, którego dotyczy zdjęcie. Aplikacja policzy, co przewiduje model "
-                   "Kuz-Ram, i porówna z rozkładem Rosina–Rammlera zmierzonym ze zdjęcia: "
-                   "**ka = A zmierzone / A przyjęte**, **kn = n zmierzone / n z modelu**. "
-                   "Wzory są z literatury (Cunningham); zweryfikuj je z normą u siebie.")
-        c1, c2, c3 = st.columns(3)
-        D = c1.number_input("Średnica otworu D [mm]", 0.0, 500.0, 0.0, 1.0, key=f"kr_D_{fk}")
-        B = c1.number_input("Nadkład B [m]", 0.0, 20.0, 0.0, 0.1, key=f"kr_B_{fk}")
-        S = c1.number_input("Rozstaw S [m]", 0.0, 20.0, 0.0, 0.1, key=f"kr_S_{fk}")
-        H = c2.number_input("Wysokość ławy H [m]", 0.0, 60.0, 0.0, 0.5, key=f"kr_H_{fk}")
-        W = c2.number_input("Błąd wiercenia W (odch. std.) [m]", 0.0, 5.0, 0.0, 0.05, key=f"kr_W_{fk}")
-        Q = c2.number_input("Ładunek na otwór Q [kg]", 0.0, 5000.0, 0.0, 1.0, key=f"kr_Q_{fk}")
-        E = c3.number_input("Siła względna MW (ANFO = 100)", 1.0, 300.0, 100.0, 1.0, key=f"kr_E_{fk}")
-        BCL = c3.number_input("Ładunek denny BCL [m]", 0.0, 60.0, 0.0, 0.1, key=f"kr_BCL_{fk}")
-        CCL = c3.number_input("Ładunek kolumnowy CCL [m]", 0.0, 60.0, 0.0, 0.1, key=f"kr_CCL_{fk}")
-        A = c3.number_input("Współczynnik skały A (przyjęty)", 0.0, 30.0, 0.0, 0.1, key=f"kr_A_{fk}",
-                            help="Z opisu górotworu; 0 = nie podano (wtedy policzę tylko A zmierzone).")
-        for name in KR_FIELDS:
-            store[f"{name}_{fk}"] = st.session_state[f"{name}_{fk}"]
-        inputs = BlastInputs(B, S, D, H, Q, E, W, BCL, CCL, A)
-        out = calibrate(inputs, x50_mm, n_meas)
-        # X50 below the measurement limit is an extrapolation: also show the extreme scenario
-        # "everything unmeasured is fines" (smaller X50 -> smaller A)
-        d50_low = est["D_low"]["D50"] if est else float("nan")
-        out_low = calibrate(inputs, d50_low, None) if np.isfinite(d50_low) else None
+    if est is None:
+        st.warning(
+            "Brak zmierzonego rozkładu Rosina–Rammlera, więc ka i kn nie da się policzyć. "
+            + ("Wybierz w „Zaawansowane” ważenie **powierzchniowe (d²)** i uruchom analizę ponownie."
+               if not res.bounds else
+               "Dopasowanie do wiarygodnej części krzywej nie było wiarygodne (R² poniżej 0,9 albo za mało "
+               "punktów). Spróbuj zmniejszyć „Najmniejszy kamień do zmierzenia”.")
+            + " Możesz już teraz policzyć predykcję modelu z danych odpału.")
+    st.caption("Wpisz dane odpału, którego dotyczy zdjęcie. Aplikacja policzy, co przewiduje model "
+               "Kuz-Ram, i porówna z rozkładem Rosina–Rammlera zmierzonym ze zdjęcia: "
+               "**ka = A zmierzone / A przyjęte**, **kn = n zmierzone / n z modelu**. "
+               "Wzory są z literatury (Cunningham); zweryfikuj je z normą u siebie.")
+    c1, c2, c3 = st.columns(3)
+    D = c1.number_input("Średnica otworu D [mm]", 0.0, 500.0, 0.0, 1.0, key=f"kr_D_{fk}")
+    B = c1.number_input("Nadkład B [m]", 0.0, 20.0, 0.0, 0.1, key=f"kr_B_{fk}")
+    S = c1.number_input("Rozstaw S [m]", 0.0, 20.0, 0.0, 0.1, key=f"kr_S_{fk}")
+    H = c2.number_input("Wysokość ławy H [m]", 0.0, 60.0, 0.0, 0.5, key=f"kr_H_{fk}")
+    W = c2.number_input("Błąd wiercenia W (odch. std.) [m]", 0.0, 5.0, 0.0, 0.05, key=f"kr_W_{fk}")
+    Q = c2.number_input("Ładunek na otwór Q [kg]", 0.0, 5000.0, 0.0, 1.0, key=f"kr_Q_{fk}")
+    E = c3.number_input("Siła względna MW (ANFO = 100)", 1.0, 300.0, 100.0, 1.0, key=f"kr_E_{fk}")
+    BCL = c3.number_input("Ładunek denny BCL [m]", 0.0, 60.0, 0.0, 0.1, key=f"kr_BCL_{fk}")
+    CCL = c3.number_input("Ładunek kolumnowy CCL [m]", 0.0, 60.0, 0.0, 0.1, key=f"kr_CCL_{fk}")
+    A = c3.number_input("Współczynnik skały A (przyjęty)", 0.0, 30.0, 0.0, 0.1, key=f"kr_A_{fk}",
+                        help="Z opisu górotworu; 0 = nie podano (wtedy policzę tylko A zmierzone).")
+    for name in KR_FIELDS:
+        store[f"{name}_{fk}"] = st.session_state[f"{name}_{fk}"]
+    inputs = BlastInputs(B, S, D, H, Q, E, W, BCL, CCL, A)
+    out = calibrate(inputs, x50_mm, n_meas)
+    # X50 below the measurement limit is an extrapolation: also show the extreme scenario
+    # "everything unmeasured is fines" (smaller X50 -> smaller A)
+    d50_low = est["D_low"]["D50"] if est else float("nan")
+    out_low = calibrate(inputs, d50_low, None) if np.isfinite(d50_low) else None
 
-        def f(v, fmt="{:.2f}"):
-            return fmt.format(v) if v is not None else "—"
+    def f(v, fmt="{:.2f}"):
+        return fmt.format(v) if v is not None else "—"
 
-        rows = [("X50 zmierzone (dopasowanie Rosina–Rammlera) [cm]", f(x50_mm / 10 if x50_mm else None, "{:.1f}")),
-                ("n zmierzone (dopasowanie)", f(n_meas)),
-                ("Współczynnik ładowania K [kg/m³]", f(out["K"])),
-                ("X50 z modelu [cm]", f(out["X50_model_cm"], "{:.1f}")),
-                ("n z modelu", f(out["n_model"])),
-                ("A zmierzone (wsteczne) [–]", f(out["A_measured"])),
-                ("A zmierzone — skrajnie (niezmierzone = sama drobnica) [–]",
-                 f(out_low["A_measured"]) if out_low else "—"),
-                ("A przyjęte [–]", f(out["A_assumed"])),
-                ("ka", f(out["ka"])),
-                ("ka — skrajnie", f(out_low["ka"]) if out_low else "—"),
-                ("kn", f(out["kn"]))]
-        table = pd.DataFrame(rows, columns=["Wielkość", "Wartość"]).set_index("Wielkość")
-        show_table(table)
-        if out["ka"] is None and out["kn"] is None:
-            st.info("Uzupełnij dane odpału (co najmniej D, B, S, H, Q oraz ładunki BCL/CCL dla kn; "
-                    "dla ka także współczynnik A).")
-        if est and x50_mm < est["floor_mm"]:
-            st.warning(f"X50 z dopasowania ({x50_mm:.0f} mm) leży poniżej zasięgu wiarygodnej ekstrapolacji "
-                       f"({est['floor_mm']:.0f} mm): ka jest niepewne.")
-        if out["ka"] is not None and 0 < A < 3:
-            st.caption(f"ka zależy wprost od wpisanego A (tu {A:.1f}): wpisz współczynnik skały z opisu "
-                       "górotworu, inaczej ka nie ma sensu. Samo A zmierzone nie zależy od tego pola.")
-        if W == 0:
-            st.caption("W = 0 oznacza idealne wiercenie. W praktyce błąd 0,1–0,3 m obniża n z modelu, "
-                       "a więc podnosi kn.")
-        st.caption("Uwaga: zdjęcie pokazuje powierzchnię hałdy, więc X50 bywa zawyżone, a n jest wrażliwe na "
-                   "zakres dopasowania i model segmentacji. Współczynniki z jednego odpału są orientacyjne; "
-                   "rzetelniejsza kalibracja wymaga kilkunastu odpałów w tych samych warunkach.")
-        st.download_button("Pobierz kalibrację (CSV)", table.to_csv().encode("utf-8-sig"),
-                           "kalibracja_kuzram.csv", "text/csv")
+    rows = [("X50 zmierzone (dopasowanie Rosina–Rammlera) [cm]", f(x50_mm / 10 if x50_mm else None, "{:.1f}")),
+            ("n zmierzone (dopasowanie)", f(n_meas)),
+            ("Współczynnik ładowania K [kg/m³]", f(out["K"])),
+            ("X50 z modelu [cm]", f(out["X50_model_cm"], "{:.1f}")),
+            ("n z modelu", f(out["n_model"])),
+            ("x_c z modelu (63,2% przechodzi) [cm]", f(out["xc_model_cm"], "{:.1f}")),
+            ("A zmierzone (wsteczne) [–]", f(out["A_measured"])),
+            ("A zmierzone — skrajnie (niezmierzone = sama drobnica) [–]",
+             f(out_low["A_measured"]) if out_low else "—"),
+            ("A przyjęte [–]", f(out["A_assumed"])),
+            ("ka", f(out["ka"])),
+            ("ka — skrajnie", f(out_low["ka"]) if out_low else "—"),
+            ("kn", f(out["kn"]))]
+    table = pd.DataFrame(rows, columns=["Wielkość", "Wartość"]).set_index("Wielkość")
+    show_table(table)
+    if out["ka"] is None and out["kn"] is None:
+        st.info("Uzupełnij dane odpału (co najmniej D, B, S, H, Q oraz ładunki BCL/CCL dla kn; "
+                "dla ka także współczynnik A).")
+    if est and x50_mm < est["floor_mm"]:
+        st.warning(f"X50 z dopasowania ({x50_mm:.0f} mm) leży poniżej zasięgu wiarygodnej ekstrapolacji "
+                   f"({est['floor_mm']:.0f} mm): ka jest niepewne.")
+    if out["ka"] is not None and 0 < A < 3:
+        st.caption(f"ka zależy wprost od wpisanego A (tu {A:.1f}): wpisz współczynnik skały z opisu "
+                   "górotworu, inaczej ka nie ma sensu. Samo A zmierzone nie zależy od tego pola.")
+    if W == 0:
+        st.caption("W = 0 oznacza idealne wiercenie. W praktyce błąd 0,1–0,3 m obniża n z modelu, "
+                   "a więc podnosi kn.")
+    st.caption("Uwaga: zdjęcie pokazuje powierzchnię hałdy, więc X50 bywa zawyżone, a n jest wrażliwe na "
+               "zakres dopasowania i model segmentacji. Współczynniki z jednego odpału są orientacyjne; "
+               "rzetelniejsza kalibracja wymaga kilkunastu odpałów w tych samych warunkach.")
+    st.download_button("Pobierz kalibrację (CSV)", table.to_csv().encode("utf-8-sig"),
+                       "kalibracja_kuzram.csv", "text/csv")
+    return out, out_low
 
 
 def show_table(df):
@@ -165,57 +166,71 @@ def show_table(df):
     st.dataframe(df, width="content", height=(len(df) + 1) * 35 + 3)
 
 
-def results_view(res, label, wt, bins, fk):
+def results_view(res, label, wt, bins, fk, cmp_names=None):
+    """Tiles on top, the sub-analyses in tabs below. Tiles are filled last: they include the
+    Kuz-Ram factors, which depend on the blast data typed in the Kuz-Ram tab."""
+    import pandas as pd
     if res.grains.empty:
         st.warning("Nie wykryto ziaren — zmniejsz minimalny rozmiar lub zmień ustawienia.")
         return
     est = res.estimate
     heads = est["D"] if est else res.percentiles
+    tiles_slot = st.empty()
+    cmp_on = bool(cmp_names) and sum(k in cmp_names for k in st.session_state.get("results", {})) >= 2
+    names_t = ["Przegląd", "Zdjęcie", "Krzywa uziarnienia", "Kuz-Ram", "Szczegóły", "Dane"]
+    tabs = dict(zip(names_t + (["Porównanie"] if cmp_on else []),
+                    st.tabs(names_t + (["Porównanie"] if cmp_on else []))))
 
-    def d_text(k, v):
-        if not est:
-            return f"{v:.1f}"
-        return f"{v:.0f}" if np.isfinite(v) else f"< {est['floor_mm']:.0f}"
-
-    chips = [ui.tile("Zmierzone kamienie", str(len(res.grains)), "", "ok")]
-    for k, v in heads.items():
-        chips.append(ui.tile(k + (" (szacunek)" if est else ""), d_text(k, v), "mm",
-                             "caution" if est else "ok"))
-    if est:
-        f = est["fit"]
-        chips += [ui.tile("X50 Rosin–Rammler", f"{rr_x50(f):.0f}", "mm", "caution"),
-                  ui.tile("n (jednorodność)", f"{f['n']:.2f}", "", "caution"),
-                  ui.tile("R² dopasowania", f"{f['r2']:.3f}", "", "ok" if f["r2"] >= 0.97 else "caution")]
-    if res.bounds:
-        u = res.bounds["unmeasured_fraction"]
-        chips.append(ui.tile("Niezmierzone", f"{u:.0%}", "", "alert" if u > 0.5 else "caution",
-                             "poniżej progu, szczeliny, cień"))
-    chips.append(ui.tile("Skala (mediana)", f"{res.scale.mm_per_px:.3f}", "mm/px", "", res.scale.method))
-    st.markdown(ui.tiles(chips), unsafe_allow_html=True)
-    if est:
-        lo = est["D_low"]
-        extreme = ", ".join(f"{k} ≥ {v:.0f} mm" for k, v in lo.items() if np.isfinite(v)
-                            and abs(v - est["D"][k]) > 0.03 * v)
-        st.caption("D10/D50/D90 to **szacunek dla całej powierzchni hałdy**, w tym drobnicy, której nie "
-                   "widać na zdjęciu: rozkład Rosina–Rammlera dopasowany do wiarygodnej części krzywej "
-                   f"(kamienie ≥ {est['reliable_mm'] / 10 if est['reliable_mm'] else res.min_size_mm / 10:.0f} cm; "
-                   f"R² = {est['fit']['r2']:.2f}) i przedłużony w dół. Zakłada, że rozkład ma kształt "
-                   "Rosina–Rammlera w całym zakresie, więc kamienie, których brakuje tuż nad progiem, "
-                   "są niewykryte, a nie drobniejsze."
-                   + (f" W skrajnym przypadku (całe niezmierzone to sama drobnica): {extreme}." if extreme else "")
-                   + f" Wartości poniżej {est['floor_mm']:.0f} mm nie są podawane (zbyt daleka ekstrapolacja).")
-    for n in res.notes:
-        st.warning(n)
-    if res.fractions:
-        import pandas as pd
-        st.markdown("**Skład powierzchni według frakcji** (udział analizowanego obszaru)")
-        show_table(pd.DataFrame({"Frakcja": [r["label"] for r in res.fractions],
-                                   "Udział powierzchni": [f"{r['fraction']:.0%}" for r in res.fractions]}
-                                  ).set_index("Frakcja"))
-    if est:
-        import pandas as pd
-        f = est["fit"]
-        with st.expander("Parametry rozkładu Rosina–Rammlera (do kalibracji modelu odpału)"):
+    with tabs["Zdjęcie"]:
+        c1, c2, c3 = st.columns([1, 1, 2])
+        ids = c1.checkbox("Numery ziaren")
+        by_size = c2.checkbox("Kolor wg rozmiaru", True,
+                              help="Zielony = małe kamienie, czerwony = duże (skala logarytmiczna).")
+        thick = c3.slider("Grubość konturu", 1, 8, 3)
+        overlay = draw_overlay(res, ids, thick, by_size)
+        st.image(overlay, width="stretch")
+    with tabs["Krzywa uziarnienia"]:
+        log_x = st.checkbox("Skala logarytmiczna osi X", True)
+        fig = plot_psd(res, label, log_x)
+        st.pyplot(fig)
+        if res.bounds:
+            with st.expander("Jak czytać krzywą"):
+                st.markdown(
+                    "To jedna krzywa dla całej powierzchni hałdy. **Niebieska** część to zmierzone kamienie; "
+                    "na granicy pomiaru zaczyna się od udziału tego, czego nie zmierzono (traktowanego jako "
+                    "drobnica). **Pomarańczowa** to jej szacowany ciąg dalszy poniżej granicy. Jasny pas to "
+                    "niepewność: dolna linia oznacza, że niezmierzony obszar to w rzeczywistości szczeliny "
+                    "i cień, a nie drobnica.")
+        with st.expander("Histogram częstości (pomocniczy)"):
+            st.pyplot(plot_histogram(res.sizes, res.percentiles, label, wt, bins))
+    with tabs["Przegląd"]:
+        p1, p2 = st.columns([1, 1.2])
+        p1.image(overlay, width="stretch")
+        p2.pyplot(fig)
+        if res.notes:
+            st.caption(f"⚠ {len(res.notes)} uwag do wyników: zakładka „Szczegóły”.")
+    with tabs["Kuz-Ram"]:
+        out, out_low = kuzram_panel(est, res, fk)
+    with tabs["Szczegóły"]:
+        if est:
+            lo = est["D_low"]
+            extreme = ", ".join(f"{k} ≥ {v:.0f} mm" for k, v in lo.items() if np.isfinite(v)
+                                and abs(v - est["D"][k]) > 0.03 * v)
+            st.markdown(
+                "**D10/D50/D90 to szacunek dla całej powierzchni hałdy**, w tym drobnicy niewidocznej na "
+                "zdjęciu: rozkład Rosina–Rammlera dopasowany do wiarygodnej części krzywej (kamienie ≥ "
+                f"{est['reliable_mm'] / 10 if est['reliable_mm'] else res.min_size_mm / 10:.0f} cm; "
+                f"R² = {est['fit']['r2']:.2f}) i przedłużony w dół."
+                + (f" W skrajnym przypadku (całe niezmierzone to sama drobnica): {extreme}." if extreme else "")
+                + f" Wartości poniżej {est['floor_mm']:.0f} mm nie są podawane (zbyt daleka ekstrapolacja).")
+        if res.fractions:
+            st.markdown("**Skład powierzchni według frakcji** (udział analizowanego obszaru)")
+            show_table(pd.DataFrame({"Frakcja": [r["label"] for r in res.fractions],
+                                     "Udział powierzchni": [f"{r['fraction']:.0%}" for r in res.fractions]}
+                                    ).set_index("Frakcja"))
+        if est:
+            f = est["fit"]
+            st.markdown("**Parametry rozkładu Rosina–Rammlera**")
             show_table(pd.DataFrame({
                 "Parametr": ["x_c — rozmiar charakterystyczny (63,2% przechodzi) [mm]",
                              "n — wskaźnik jednorodności [–]",
@@ -224,21 +239,14 @@ def results_view(res, label, wt, bins, fk):
                 "Wartość": [f"{f['xc']:.0f}", f"{f['n']:.2f}", f"{rr_x50(f):.0f}", f"{f['r2']:.3f}",
                             f"{(est['reliable_mm'] or res.min_size_mm) / 10:.0f}", f"{f['n_points']}"]}
             ).set_index("Parametr"))
-            st.caption("Parametry dotyczą **powierzchni** hałdy widocznej ze zdjęcia, więc X50 bywa zawyżone "
-                       "(grubsze kamienie na wierzchu, drobniejsze ukryte). n jest wrażliwe na zakres "
-                       "dopasowania i wybór modelu segmentacji.")
-    kuzram_panel(est, res, fk)
-    if res.bounds:
-        import pandas as pd
-        with st.expander("Szczegóły: zmierzone kamienie i granice niepewności", expanded=not est):
+            st.caption("Parametry dotyczą **powierzchni** widocznej ze zdjęcia, więc X50 bywa zawyżone "
+                       "(grubsze kamienie na wierzchu), a n jest wrażliwe na próg dopasowania.")
+        if res.bounds:
             u = res.bounds["unmeasured_fraction"]
             st.markdown(
                 f"**{u:.0%} powierzchni to materiał poniżej progu pomiaru (< {res.min_size_mm:.0f} mm), "
                 "szczeliny, cień lub niewykryte kamienie.** Prawdziwe D leży między granicą dolną "
-                "(niezmierzone pominięte — tylko zmierzone kamienie) a górną (całe niezmierzone "
-                "to drobnica)." + (" Szacunek wykorzystuje górną granicę jako punkt odniesienia."
-                                   if est else " Dopasowanie rozkładu nie było wiarygodne, więc "
-                                   "szacunku dla drobnicy nie podaję."))
+                "(tylko zmierzone kamienie) a górną (całe niezmierzone to drobnica).")
             d_lo, d_up = res.bounds["D_lower"], res.bounds["D_upper"]
             table = {"D": list(d_lo), "dolna granica [mm]": [f"{v:.0f}" for v in d_lo.values()],
                      "górna granica [mm]": [_fmt(d_up[k], res.min_size_mm) for k in d_lo]}
@@ -246,32 +254,50 @@ def results_view(res, label, wt, bins, fk):
                 table["szacunek (Rosin–Rammler) [mm]"] = [_fmt(est["D"][k], est["floor_mm"]) for k in d_lo]
                 table["skrajnie: sama drobnica [mm]"] = [_fmt(est["D_low"][k], est["floor_mm"]) for k in d_lo]
             show_table(pd.DataFrame(table).set_index("D"))
-
-    t1, t2, t3 = st.tabs(["Kontury", "Krzywa uziarnienia", "Dane"])
-    with t1:
-        c1, c2, c3 = st.columns([1, 1, 2])
-        ids = c1.checkbox("Numery ziaren")
-        by_size = c2.checkbox("Kolor wg rozmiaru", True,
-                              help="Zielony = małe kamienie, czerwony = duże (skala logarytmiczna).")
-        thick = c3.slider("Grubość konturu", 1, 8, 3)
-        st.image(draw_overlay(res, ids, thick, by_size), width="stretch")
-    with t2:
-        log_x = st.checkbox("Skala logarytmiczna osi X", True)
-        st.pyplot(plot_psd(res, label, log_x))
-        if res.bounds:
-            st.caption("**Jak czytać:** to jedna krzywa dla całej powierzchni hałdy. Niebieska część to "
-                       "zmierzone kamienie; na granicy pomiaru zaczyna się od udziału tego, czego nie "
-                       "zmierzono (traktowanego jako drobnica). Pomarańczowa to jej szacowany ciąg dalszy "
-                       "poniżej granicy. Jasny pas to niepewność: dolna linia oznacza, że niezmierzony "
-                       "obszar to w rzeczywistości szczeliny i cień, a nie drobnica.")
-        with st.expander("Histogram częstości (pomocniczy)"):
-            st.pyplot(plot_histogram(res.sizes, res.percentiles, label, wt, bins))
-    with t3:
+        for n in res.notes:
+            st.warning(n)
+    with tabs["Dane"]:
         st.dataframe(res.grains.round(3), width="stretch")
         d1, d2 = st.columns(2)
         d1.download_button("Pobierz ziarna (CSV)", grains_csv(res), "ziarna.csv", "text/csv")
         d2.download_button("Pobierz podsumowanie (CSV)", summary_csv(res, label, wt),
                            "podsumowanie.csv", "text/csv")
+    if cmp_on:
+        with tabs["Porównanie"]:
+            comparison_table(cmp_names)
+
+    # ---- tiles (after the tabs: they need the Kuz-Ram result)
+    def d_text(v):
+        if not est:
+            return f"{v:.1f}"
+        return f"{v:.0f}" if np.isfinite(v) else f"< {est['floor_mm']:.0f}"
+
+    def kv(v, fmt="{:.2f}"):
+        return fmt.format(v) if v is not None else "—"
+
+    chips = [ui.tile("Zmierzone kamienie", str(len(res.grains)), "", "ok")]
+    for k, v in heads.items():
+        chips.append(ui.tile(k + (" (szacunek)" if est else ""), d_text(v), "mm", "caution" if est else "ok"))
+    if est:
+        f = est["fit"]
+        chips += [ui.tile("n (jednorodność)", f"{f['n']:.2f}", "", "caution"),
+                  ui.tile("R² dopasowania", f"{f['r2']:.3f}", "", "ok" if f["r2"] >= 0.97 else "caution")]
+    if res.bounds:
+        u = res.bounds["unmeasured_fraction"]
+        chips.append(ui.tile("Niezmierzone", f"{u:.0%}", "", "alert" if u > 0.5 else "caution",
+                             "poniżej progu, szczeliny, cień"))
+    chips.append(ui.tile("Skala (mediana)", f"{res.scale.mm_per_px:.3f}", "mm/px", "", res.scale.method))
+    chips += [ui.tile("ka", kv(out["ka"]), "", "caution" if out["ka"] is not None else "",
+                      "" if out["ka"] is not None else "dane odpału → Kuz-Ram"),
+              ui.tile("kn", kv(out["kn"]), "", "caution" if out["kn"] is not None else "",
+                      "" if out["kn"] is not None else "dane odpału → Kuz-Ram")]
+    if out["A_measured"] is not None:
+        chips.append(ui.tile("A zmierzone", kv(out["A_measured"]), "", "caution"))
+    if out["X50_model_cm"] is not None:
+        chips.append(ui.tile("X50 z modelu", kv(out["X50_model_cm"], "{:.1f}"), "cm"))
+    if out["n_model"] is not None:
+        chips.append(ui.tile("n z modelu", kv(out["n_model"])))
+    tiles_slot.markdown(ui.tiles(chips), unsafe_allow_html=True)
 
 
 def comparison_table(names: dict):
@@ -297,7 +323,6 @@ def comparison_table(names: dict):
             "kamieni": len(r.grains),
         })
     df = pd.DataFrame(rows).set_index("Zdjęcie")
-    st.subheader("Porównanie zdjęć")
     show_table(df.round(2).fillna("—"))
     fits = {round(x, 1) for x in df["dopasowano od [cm]"].dropna()}
     if len(fits) > 1:
@@ -755,14 +780,15 @@ can_run = plan_caption(pl, S, False)
 with st.container(key="sec4"):
     st.header("4. Analiza i wyniki")
     ready = [k for k in files if is_ready(photos[k])]
-    if pl is not None:
-        plan_caption(pl, S, True)
-    a1, a2 = st.columns([1, 1])
+    a1, a2, a3 = st.columns([2, 3, 5])
     go_one = a1.button("▶ Analizuj to zdjęcie", type="primary", disabled=not can_run)
-    go_all = a2.button(f"▶▶ Analizuj wszystkie gotowe zdjęcia ({len(ready)})",
+    go_all = a2.button(f"▶▶ Analizuj wszystkie gotowe ({len(ready)})",
                        disabled=len(ready) < 2) if len(files) > 1 else False
-    if not can_run and pl is None:
-        st.caption("Przycisk odblokuje się, gdy zaznaczysz wszystkie punkty (krok 2).")
+    with a3:
+        if pl is not None:
+            plan_caption(pl, S, True)
+        else:
+            st.caption("Przycisk odblokuje się, gdy zaznaczysz wszystkie punkty (krok 2).")
 
     todo = [fk] if go_one else (ready if go_all else [])
     errors = []
@@ -782,8 +808,9 @@ with st.container(key="sec4"):
 
     # -------------------------------------------------------------- results
     if fk in results:
-        st.subheader("Wyniki: " + names[fk])
         res, (label, wt, bins_) = results[fk]
-        results_view(res, label, wt, bins_, fk)
-    comparison_table(names)
+        st.caption("Wyniki dla: **" + names[fk] + "**")
+        results_view(res, label, wt, bins_, fk, names)
+    else:
+        comparison_table(names)
     nav_buttons(3)

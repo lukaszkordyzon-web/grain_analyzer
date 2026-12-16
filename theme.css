@@ -66,6 +66,17 @@ h3{font-weight:600!important;font-size:15px!important;text-transform:uppercase;l
 .hud-chip.caution{border-color:rgba(242,201,76,.5);} .hud-chip.caution .hv{color:var(--warn);} .hud-chip .dot.caution{background:var(--warn);}
 .hud-chip.alert{border-color:var(--accent);} .hud-chip.alert .hv{color:var(--accent);} .hud-chip .dot.alert{background:var(--accent);}
 
+/* sub-analysis tabs (same look as the step rail) */
+[data-testid="stTabs"] [role="tablist"]{gap:2px;padding:4px;background:var(--glass);border:1px solid var(--glass-line);
+  border-radius:12px;box-shadow:var(--glass-shadow);width:fit-content;max-width:100%;overflow-x:auto;}
+[data-testid="stTab"]{height:auto;padding:7px 13px;border-radius:9px;background:transparent;cursor:pointer;}
+[data-testid="stTab"] p{font-weight:600;font-size:13px;margin:0;color:var(--muted);}
+[data-testid="stTab"]:hover{background:rgba(255,255,255,.06);}
+[data-testid="stTab"][data-selected="true"]{background:var(--accent);}
+[data-testid="stTab"][data-selected="true"] p{color:var(--accent-text);}
+.react-aria-SelectionIndicator,[data-testid="stTabs"] [role="tablist"]+div[aria-hidden]{display:none!important;}
+[data-testid="stTabs"] [role="tabpanel"]{padding-top:14px;}
+
 /* controls */
 .stButton>button,[data-testid="stDownloadButton"]>button{border-radius:8px;border:1px solid var(--line);
   background:var(--raise);color:var(--text);font-weight:500;}
