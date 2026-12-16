@@ -13,13 +13,6 @@ def topbar(title: str, motto: str) -> str:
             f'<span class="motto">{escape(motto)}</span><b>{escape(title)}</b></div></div>')
 
 
-def rail(steps) -> str:
-    """steps: [(label, state, anchor)] with state 'done' | 'active' | 'todo'."""
-    items = "".join(
-        f'<a class="step {s}" href="#{escape(a)}"><b></b>{escape(lab)}</a>' for lab, s, a in steps)
-    return f'<nav class="glass steps">{items}</nav>'
-
-
 def tile(label: str, value: str, unit: str = "", state: str = "", sub: str = "") -> str:
     """state: '' | 'ok' | 'caution' | 'alert' (colours the value and the status dot)."""
     dot = f'<i class="dot {state}"></i>' if state else ""
